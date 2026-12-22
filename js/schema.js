@@ -5,7 +5,7 @@ import { MAKS_QTY, MAKS_BARIS, subtotal, bagiDiskon, kunciNama, hitungUtang, sis
 
 const bad = () => { throw new Error('tidak sah'); };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const str = (max, min = 0) => (v) => (typeof v === 'string' && v.length <= max && v.length >= min ? v : bad());
+const str = (max, min = 0) => (v) => (typeof v === 'string' && v.length <= max && v.length >= min && !/[\uD800-\uDFFF]/u.test(v) ? v : bad()); // emoji separuh ditolak
 const id = (v) => (typeof v === 'string' && /^[a-z0-9-]{4,40}$/.test(v) ? v : bad());
 const idOr = (v) => (v === '' ? v : id(v));
 const int = (lo, hi) => (v) => (Number.isSafeInteger(v) && v >= lo && v <= hi ? v : bad());
@@ -53,7 +53,7 @@ export const RECORDS = {
   menu: shape({ id, name: str(80, 1), price: money, cost: nul(money), cat: str(40), order: int(0, 1e9), sold: bool, arch: bool }),
   carts: shape({ id, rev: int(0, 1e12), label: str(40), lines: list(cartLine, MAKS_BARIS), discount: sum, at: time }),
   sales: sale,
-  voids: shape({ id, kind: oneOf('jual', 'keluar', 'kas', 'bayar'), ...stamp, reason: str(200, 1), cash: signed, refund: sum, payback: sum, cust: opt(str(60, 1)) }),
+  voids: shape({ id, kind: oneOf('jual', 'keluar', 'kas', 'bayar'), ...stamp, reason: str(200, 1), cash: signed, refund: sum, payback: sum, cust: opt(str(60, 1)), settled: opt(list(id, 1e6)) }),
   payments: shape({ id, ...stamp, cust: str(60, 1), custName: str(60, 1), amount: int(1, MAKS_JUMLAH), cash: bool }),
   expenses: shape({ id, ...stamp, kind: oneOf('bahan', 'biaya'), cat: str(40), note: str(120), amount: int(1, MAKS_JUMLAH), drawer: bool }),
   moves: shape({ id, ...stamp, dir: oneOf('masuk', 'keluar'), reason: str(120, 1), amount: int(1, MAKS_JUMLAH) }),
@@ -148,6 +148,17 @@ export function bacaCadangan(obj) {
   const asli = Object.fromEntries(Object.values(TARGET).map((s) => [s, new Map(data[s].map((r) => [r.id, r]))]));
   if (data.voids.some((v) => !asli[TARGET[v.kind]].has(v.id))) return gagal('Ada pembatalan tanpa catatan aslinya.');
   if (data.voids.some((v) => !batalCocok(v, asli[TARGET[v.kind]].get(v.id)))) return gagal('Ada pembatalan yang tidak cocok dengan catatan aslinya.');
+  // tiap pembayaran hanya boleh dikembalikan sekali, dan bukan pembayaran yang dibatalkan atau milik orang lain
+  const dibatalkan = new Set(data.voids.map((v) => v.id));
+  const terpakai = new Set();
+  for (const v of data.voids) {
+    if (!v.payback !== !v.settled) return gagal('Ada pengembalian uang yang tidak cocok.');
+    for (const p of v.settled || []) {
+      const cust = asli.payments.get(p)?.cust;
+      if (terpakai.has(p) || dibatalkan.has(p) || (cust === undefined ? !timpang : cust !== v.cust)) return gagal('Ada pengembalian uang yang tidak cocok.');
+      terpakai.add(p);
+    }
+  }
   const sid = new Set(data.sessions.map((s) => s.id));
   for (const store of BERSESI) {
     if (data[store].some((r) => r.sid && !sid.has(r.sid))) return gagal('Ada catatan yang menunjuk sesi laci yang tidak ada.');

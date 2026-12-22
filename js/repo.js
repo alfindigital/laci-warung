@@ -57,7 +57,9 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
   }
 
   async function utangOrang(t, cust) {
-    return C.hitungUtang(await semua(t, 'sales', 'cust', cust, cust), await semua(t, 'voids', 'cust', cust, cust), await semua(t, 'payments', 'cust', cust, cust));
+    const voids = await semua(t, 'voids', 'cust', cust, cust);
+    const payments = await semua(t, 'payments', 'cust', cust, cust);
+    return { ...C.hitungUtang(await semua(t, 'sales', 'cust', cust, cust), voids, payments), ...C.nasibBayar(voids, payments) };
   }
 
   async function catat(t, store, rec, cash) {
@@ -78,14 +80,17 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (target.method === 'utang') {
         // bagian utang struk ini yang sudah terlanjur dibayar harus dikembalikan
         const sisa = C.sisaUtang(target);
-        info.payback = Math.min(sisa, Math.max(0, sisa - (await utangOrang(t, target.cust)).saldo));
+        const orang = await utangOrang(t, target.cust);
+        info.payback = Math.min(sisa, Math.max(0, sisa - orang.saldo));
+        // semua pembayaran yang masih berlaku ikut diperhitungkan di sini, jadi ditandai satu per satu
+        if (info.payback) info.settled = orang.bebas;
         info.refund = target.dp + info.payback;
       } else info.refund = target.total;
       info.tanyaTunai = info.refund > 0;
     } else if (kind === 'keluar') info.cash = target.drawer ? target.amount : 0;
     else if (kind === 'kas') info.cash = target.dir === 'masuk' ? -target.amount : target.amount;
     else {
-      if ((await utangOrang(t, target.cust)).sisaBayar < target.amount) {
+      if ((await utangOrang(t, target.cust)).terpakai.has(id)) {
         tolak('Uang pembayaran ini sudah tercatat dikembalikan waktu struknya dibatalkan, jadi tidak bisa dibatalkan lagi. Kalau isi laci beda, betulkan lewat uang masuk / keluar lain di halaman Laci.');
       }
       info.cash = target.cash ? -target.amount : 0;
@@ -115,7 +120,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     hariIni: () => baca(async (t) => hariUsaha(now(), (await pengaturan(t)).cutoff)),
     status: () => baca(async (t) => ({
       counter: await kv(t, 'counter', 0), lastAt: await kv(t, 'lastAt', 0), firstAt: await kv(t, 'firstAt', 0),
-      backup: await kv(t, 'backup', null), open: await kv(t, 'open', ''), loose: await kv(t, 'loose', { total: 0, count: 0 }), now: now(),
+      backup: await kv(t, 'backup', null), open: await kv(t, 'open', ''), loose: await kv(t, 'loose', { total: 0, count: 0 }), hilang: await kv(t, 'hilang', 0), now: now(),
     })),
 
     // ---------- menu ----------
@@ -214,6 +219,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (s.day < info.target.day) s.day = info.target.day;
       const rec = { id, kind, ...s, reason, cash, refund: info.refund, payback: info.payback };
       if (info.target.cust) rec.cust = info.target.cust;
+      if (info.settled) rec.settled = info.settled;
       await t.add('voids', rec);
       await catatLepas(t, s.sid, cash);
       return rec;

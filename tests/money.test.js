@@ -71,7 +71,7 @@ async function jalankan(seed, langkah, metode, hitung) {
       await repo.batal('jual', s.id, 'salah', { tunai, lihat: kembali });
       await assert.rejects(repo.batal('jual', s.id, 'lagi', { tunai }), /sudah dibatalkan/);
       s.batal = true;
-      s.lebih = lebih;
+      if (lebih) for (const p of bayar) if (p.cust === s.cust && !p.batal) p.terpakai = true;
       if (tunai) uang(-kembali);
       if (s.method === 'utang') utang.set(s.cust, utang.get(s.cust) - (s.total - s.dp) + lebih);
       posting(s, -1, hari() < s.day ? s.day : hari());
@@ -124,9 +124,7 @@ async function jalankan(seed, langkah, metode, hitung) {
       if (!sisa.length) return;
       const p = r.pick(sisa);
       // uang yang sudah dikembalikan lewat batal struk tidak boleh dibalik sekali lagi
-      const dipegang = sisa.filter((x) => x.cust === p.cust).reduce((a, x) => a + x.amount, 0)
-        - jual.filter((s) => s.batal && s.cust === p.cust).reduce((a, s) => a + s.lebih, 0);
-      if (dipegang < p.amount) {
+      if (p.terpakai) {
         await assert.rejects(repo.batal('bayar', p.id, 'belum jadi bayar'), /sudah tercatat dikembalikan/);
         hitung.batalBayarDitolak = (hitung.batalBayarDitolak || 0) + 1;
         return;

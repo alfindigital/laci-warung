@@ -18,7 +18,7 @@ async function pulihkan(file) {
   confirmDialog('Ganti SEMUA data?', [
     h('p', {}, `Cadangan ini berisi ${data.sales.length} penjualan, ${data.menu.length} menu, ${data.expenses.length} pengeluaran. Dibuat ${tulisWaktu(Number(obj.made) || 0)}.`),
     h('p', { class: 'problems-box' }, 'Semua data yang sekarang ada di HP ini akan diganti, bukan digabung.'),
-    obj.rusak ? h('p', { class: 'note' }, 'Berkas ini membawa catatan rusak. Catatan rusak itu tidak ikut dipulihkan.') : null,
+    obj.rusak ? h('p', { class: 'note' }, 'Berkas ini membawa catatan rusak. Catatan rusak itu tidak ikut dipulihkan, jadi saldo utang bisa tidak pas. Cek halaman Utang sesudahnya.') : null,
     actions(button('Unduh dulu cadangan data sekarang', () => aksi(async () => { await unduhCadangan(); toast('Cadangan data sekarang diunduh.'); }))),
   ], 'Ganti semua', (form) => simpan(async () => {
     form.querySelector('.field-msg').textContent = 'Sedang memulihkan. Data besar bisa sampai satu menit. Jangan tutup aplikasi.';
@@ -62,6 +62,7 @@ export async function viewData() {
     atur,
     field('Tema', temaPilih),
     section('Cadangan',
+      status.hilang ? h('p', { class: 'note' }, `${status.hilang} catatan rusak tidak ikut saat pemulihan dulu. Saldo utang dan laci bisa tidak pas.`) : null,
       angkaList([['Jumlah struk', String(status.counter)], ['Cadangan terakhir', status.backup ? tulisWaktu(status.backup.at) : 'belum pernah']]),
       hint('Cadangan berisi semua catatan, termasuk nama pelanggan. Tidak dikunci kata sandi. Simpan di tempat aman, misalnya kirim ke dirimu sendiri.'),
       actions(button('Unduh cadangan', () => aksi(async () => { await unduhCadangan(); toast('Cadangan diunduh.'); await hooks.render(); }), 'btn--primary')),

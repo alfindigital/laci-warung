@@ -75,6 +75,12 @@ export function hitungUtang(sales, voids, payments) {
   const sisaBayar = jumlah(payments, (p) => (batal.has(p.id) ? 0 : p.amount)) - jumlah(voids, (v) => v.payback);
   return { saldo: jumlah(sales, (s) => (batal.has(s.id) ? 0 : sisaUtang(s))) - sisaBayar, sisaBayar };
 }
+// Pembayaran yang sudah diperhitungkan waktu uangnya dikembalikan (terpakai) tidak boleh dibatalkan lagi.
+export function nasibBayar(voids, payments) {
+  const batal = new Set(voids.map((v) => v.id));
+  const terpakai = new Set(voids.flatMap((v) => v.settled || []));
+  return { terpakai, bebas: payments.filter((p) => !batal.has(p.id) && !terpakai.has(p.id)).map((p) => p.id) };
+}
 export const saldoUtang = (...isi) => hitungUtang(...isi).saldo;
 
 // Isi laci satu sesi: tiap komponen dicantumkan supaya bisa dilacak.

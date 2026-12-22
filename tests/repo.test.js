@@ -283,3 +283,21 @@ test('utang diterima di laporan lama tidak berubah oleh pembatalan besoknya', as
   assert.equal((await w.repo.laporan(hari, hari)).bayarUtang, -60000);
   assert.equal((await w.repo.laporan(kemarin, hari)).bayarUtang, 0);
 });
+
+test('pembayaran baru tidak membuka lagi pembayaran lama yang uangnya sudah dikembalikan', async () => {
+  const w = warung();
+  await w.repo.bukaLaci({ opening: 0 });
+  const isi = async () => (await w.repo.sesiTerbuka()).expected;
+  const a = await w.jual([[100000]], { method: 'utang', custName: 'Budi' });
+  const p1 = await w.repo.bayarUtang({ cust: 'budi', amount: 100000, cash: true });
+  await w.repo.batal('jual', a.id, 'salah', { tunai: true });
+  await w.jual([[100000]], { method: 'utang', custName: 'Budi' });
+  const p2 = await w.repo.bayarUtang({ cust: 'budi', amount: 100000, cash: true });
+  await assert.rejects(w.repo.batal('bayar', p1.id, 'x'), /sudah tercatat dikembalikan/);
+  assert.equal((await w.repo.utang())[0].saldo, 0);
+  assert.equal(await isi(), 100000);
+  // pembayaran barunya sendiri tetap boleh dibatalkan
+  await w.repo.batal('bayar', p2.id, 'x');
+  assert.equal((await w.repo.utang())[0].saldo, 100000);
+  assert.equal(await isi(), 0);
+});
