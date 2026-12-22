@@ -2,7 +2,7 @@
 
 Kasir kecil buat warung, gerobak kopi, dan penjual takjil. Catat jualan, utang, uang laci, dan **untung harian yang jujur**. Tanpa akun, tanpa iklan, jalan tanpa internet.
 
-**Coba langsung:** DEMO_URL
+**Coba langsung:** https://laci-warung.pages.dev
 
 Ketuk **Coba contoh** kalau mau lihat warung karangan dulu. Contoh disimpan terpisah, jadi datamu tidak tersentuh.
 
