@@ -25,7 +25,7 @@ Ketuk **Coba contoh** kalau mau lihat warung karangan dulu. Contoh disimpan terp
 
 **Pembatalan dicatat pada hari kamu membatalkan.** Kalau hari ini kamu batalkan penjualan kemarin, laporan kemarin tetap sama. Hari ini yang berkurang, jadi angkanya bisa minus. Aturan ini berlaku di laporan, laci, utang, dan CSV. Di CSV muncul baris pembalik dengan angka minus.
 
-**Pembayaran utang yang salah catat dibatalkan lebih dulu, baru struknya.** Kalau struknya dibatalkan duluan, uang pembayarannya langsung tercatat dikembalikan. Sesudah itu pembayarannya tidak bisa dibatalkan lagi, supaya uang yang sama tidak dibalik dua kali.
+**Pembayaran utang yang salah catat dibatalkan lebih dulu, baru struknya.** Kalau struknya dibatalkan duluan, uang pembayarannya langsung tercatat dikembalikan. Sesudah itu semua pembayaran pelanggan itu yang lebih lama tidak bisa dibatalkan lagi, supaya uang yang sama tidak dibalik dua kali.
 
 **Batal penjualan yang sudah dibayar.** Aplikasi menyebut jumlah uang yang harus kamu kembalikan. Kamu pilih: dari laci, atau bukan dari laci.
 

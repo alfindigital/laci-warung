@@ -91,7 +91,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     else if (kind === 'kas') info.cash = target.dir === 'masuk' ? -target.amount : target.amount;
     else {
       if ((await utangOrang(t, target.cust)).terpakai.has(id)) {
-        tolak('Uang pembayaran ini sudah tercatat dikembalikan waktu struknya dibatalkan, jadi tidak bisa dibatalkan lagi. Kalau isi laci beda, betulkan lewat uang masuk / keluar lain di halaman Laci.');
+        tolak('Pembayaran ini tidak bisa dibatalkan lagi, karena sesudahnya ada struk batal yang uangnya sudah tercatat dikembalikan. Kalau isi laci beda, betulkan lewat uang masuk / keluar lain di halaman Laci.');
       }
       info.cash = target.cash ? -target.amount : 0;
     }
