@@ -242,3 +242,44 @@ test('data contoh konsisten', async () => {
   assert.ok((await repo.daftarSesi()).length === 4 && (await repo.sesiTerbuka()) && (await repo.carts()).length === 1);
   assert.equal((await repo.utang()).length, 2);
 });
+
+test('pembayaran yang sudah dikembalikan lewat batal struk tidak bisa dibalik dua kali', async () => {
+  const w = warung();
+  const a = await w.jual([[100000]], { method: 'utang', custName: 'Budi' });
+  const p = await w.repo.bayarUtang({ cust: 'budi', amount: 100000, cash: true });
+  await w.repo.batal('jual', a.id, 'salah', { tunai: true });
+  await assert.rejects(w.repo.infoBatal('bayar', p.id), /sudah tercatat dikembalikan/);
+  await assert.rejects(w.repo.batal('bayar', p.id, 'x'), /sudah tercatat dikembalikan/);
+  assert.equal((await w.repo.utang())[0].saldo, 0);
+  assert.deepEqual((await w.repo.status()).loose, { total: 0, count: 2 });
+  // sebagian: utang 100rb dan 50rb, bayar 100rb, struk pertama batal
+  const w2 = warung();
+  const b = await w2.jual([[100000]], { method: 'utang', custName: 'Budi' });
+  await w2.jual([[50000]], { method: 'utang', custName: 'Budi' });
+  const q = await w2.repo.bayarUtang({ cust: 'budi', amount: 100000, cash: true });
+  assert.equal((await w2.repo.batal('jual', b.id, 'salah', { tunai: true })).payback, 50000);
+  await assert.rejects(w2.repo.batal('bayar', q.id, 'x'), /sudah tercatat dikembalikan/);
+  assert.equal((await w2.repo.utang())[0].saldo, 0);
+  // urutan yang benar tetap jalan: pembayaran dulu, baru struknya
+  const w3 = warung();
+  const c = await w3.jual([[100000]], { method: 'utang', custName: 'Budi' });
+  const r = await w3.repo.bayarUtang({ cust: 'budi', amount: 40000, cash: true });
+  await w3.repo.batal('bayar', r.id, 'salah catat');
+  assert.equal((await w3.repo.utang())[0].saldo, 100000);
+  assert.equal((await w3.repo.batal('jual', c.id, 'salah', { tunai: true })).refund, 0);
+  assert.equal((await w3.repo.utang())[0].saldo, 0);
+});
+
+test('utang diterima di laporan lama tidak berubah oleh pembatalan besoknya', async () => {
+  const w = warung();
+  await w.jual([[100000]], { method: 'utang', custName: 'Budi' });
+  const p = await w.repo.bayarUtang({ cust: 'budi', amount: 60000, cash: false });
+  const kemarin = await w.repo.hariIni();
+  w.maju(1440);
+  await w.repo.batal('bayar', p.id, 'transfernya gagal');
+  const hari = await w.repo.hariIni();
+  assert.notEqual(hari, kemarin);
+  assert.equal((await w.repo.laporan(kemarin, kemarin)).bayarUtang, 60000);
+  assert.equal((await w.repo.laporan(hari, hari)).bayarUtang, -60000);
+  assert.equal((await w.repo.laporan(kemarin, hari)).bayarUtang, 0);
+});

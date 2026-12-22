@@ -135,8 +135,9 @@ function formTutup(open) {
   };
   hitung.addEventListener('input', cek);
   const jumlahkan = () => {
-    const total = lembar.reduce((a, el, i) => a + PECAHAN[i] * (/^\d+$/.test(el.value) ? Number(el.value) : 0), 0);
-    hitung.value = angka(total);
+    const salah = lembar.findIndex((el) => !/^\d*$/.test(el.value.trim()));
+    pesan.textContent = salah < 0 ? '' : `Jumlah lembar ${angka(PECAHAN[salah])} belum benar. Isi angka saja, tanpa titik.`;
+    hitung.value = salah < 0 ? angka(lembar.reduce((a, el, i) => a + PECAHAN[i] * Number(el.value), 0)) : '';
     cek();
   };
   lembar.forEach((el) => el.addEventListener('input', jumlahkan));

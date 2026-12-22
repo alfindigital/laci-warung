@@ -31,6 +31,8 @@ test('nomor WhatsApp dinormalkan', () => {
   assert.equal(nomorWa('0812-0000-0001'), '6281200000001');
   assert.equal(nomorWa('+62 812 0000 0001'), '6281200000001');
   assert.equal(nomorWa('halo'), '');
+  assert.equal(nomorWa('+81 90 1234 5678'), '819012345678');
+  assert.equal(nomorWa('812 0000 0001'), '6281200000001');
   assert.equal(linkWa('', 'a b'), 'https://wa.me/?text=a%20b');
 });
 

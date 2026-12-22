@@ -9,7 +9,13 @@ function bungkus(teks, lebar = LEBAR) {
   const out = [];
   let baris = '';
   for (let kata of String(teks).split(' ')) {
-    while (kata.length > lebar) { if (baris) out.push(baris); baris = ''; out.push(kata.slice(0, lebar)); kata = kata.slice(lebar); }
+    while (kata.length > lebar) {
+      if (baris) out.push(baris);
+      baris = '';
+      const n = /[\uD800-\uDBFF]/.test(kata[lebar - 1]) ? lebar - 1 : lebar; // jangan membelah emoji
+      out.push(kata.slice(0, n));
+      kata = kata.slice(n);
+    }
     if (baris && baris.length + 1 + kata.length > lebar) { out.push(baris); baris = kata; }
     else baris = baris ? `${baris} ${kata}` : kata;
   }
@@ -55,6 +61,8 @@ export function selCsv(v) {
   if (typeof v === 'number') return String(v);
   let s = String(v ?? '');
   if (/^\s*[=+\-@]|^[\t\r\n]/.test(s)) s = "'" + s;
+  // Excel berbahasa Indonesia memisah kolom di titik koma, jadi awal potongannya ikut dijaga.
+  s = s.replace(/[;\t\r\n](?=[\s"]*[=+\-@])/g, "$&'");
   return /[",;\r\n\t]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 export const csv = (rows) => '\uFEFF' + rows.map((r) => r.map(selCsv).join(',')).join('\r\n') + '\r\n';

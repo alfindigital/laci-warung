@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { warung } from './helpers.js';
 import { bacaCadangan, STORES } from '../js/schema.js';
+import { linkWa } from '../js/uang.js';
 import { struk, pengingat, csvJual, csvKeluar, csvUtang, selCsv, LEBAR } from '../js/teks.js';
 
 async function isi() {
@@ -58,6 +59,15 @@ test('berkas rusak ditolak dan tidak mengubah apa pun', async () => {
     (f) => { f.data.kv.counter = 1; },
     (f) => { f.data.kv.settings.cutoff = '25:00'; },
     (f) => { f.data.carts[0].lines[0].qty = 0; },
+    (f) => { f.data.kv.counter = 1e12; },
+    (f) => { delete f.data.voids[0].cust; },
+    (f) => { f.data.voids[0].cust = 'orang lain'; },
+    (f) => { f.data.voids[0].payback = 1e14; },
+    (f) => { f.data.voids[0].payback += 1; f.data.voids[0].refund += 1; },
+    (f) => { f.data.voids[0].refund -= 1; },
+    (f) => { f.data.voids[0].cash = -1; },
+    (f) => { f.data.voids.push({ ...f.data.voids[0], id: f.data.expenses[0].id, kind: 'keluar', cust: undefined, refund: 0, payback: 0, cash: 1 }); },
+    (f) => { f.data.voids.push({ ...f.data.voids[0], id: f.data.payments[0].id, kind: 'bayar', refund: 0, payback: 0, cash: 0 }); },
   ];
   for (const [i, ubah] of rusak.entries()) {
     const f = JSON.parse(asli);
@@ -105,4 +115,46 @@ test('jumlah kolom CSV cocok dengan laporan, termasuk baris pembalik', async () 
   assert.equal(sel(csvJual(data)).reduce((a, r) => a + Number(r[10]), 0), semua.omzet);
   assert.equal(sel(csvKeluar(data)).reduce((a, r) => a + Number(r[6]), 0), semua.bahan + semua.biaya);
   assert.equal(sel(csvUtang(data)).reduce((a, r) => a + Number(r[4]), 0), (await w.repo.utang()).reduce((a, o) => a + o.saldo, 0));
+});
+
+test('satu catatan rusak tidak membuat cadangan sendiri gagal dipulihkan', async () => {
+  // rusakkan tiap jenis catatan langsung di penyimpanan, bergantian
+  const kasus = [['sales', (w) => w.b.id], ['sales', (w) => w.a.id], ['payments'], ['expenses'], ['moves'], ['sessions'], ['voids'], ['menu'], ['carts']];
+  for (const [store, pilih] of kasus) {
+    const w = await isi();
+    await w.db.tx('readwrite', async (t) => {
+      const rows = await t.all(store);
+      const row = pilih ? rows.find((r) => r.id === pilih(w)) : rows[0];
+      await t.put(store, { ...row, at: 'rusak', name: 7, openedAt: 'x' });
+    });
+    const file = JSON.parse(JSON.stringify(await w.repo.cadangan()));
+    assert.ok(file.rusak.length >= 1, store);
+    assert.equal(bacaCadangan(file).problem, '', store);
+    const omzet = (await w.repo.laporan('2000-01-01', '2099-12-31')).omzet;
+    const baru = warung();
+    await baru.repo.pulihkan(file);
+    assert.equal((await baru.repo.laporan('2000-01-01', '2099-12-31')).omzet, omzet, store);
+    // cadangan dari hasil pemulihan juga harus tetap bisa dipakai
+    assert.equal(bacaCadangan(JSON.parse(JSON.stringify(await baru.repo.cadangan()))).problem, '', store);
+    await baru.jual([[1000]]);
+  }
+});
+
+test('emoji panjang di nama tidak merusak struk dan tautan WhatsApp', async () => {
+  const w = warung();
+  for (const n of [15, 16, 31, 32, 39, 40, 59, 79]) {
+    const s = await w.jual([[5000, 1, null, 'a'.repeat(n) + '\u{1F35C}'.repeat(30)]], { method: 'utang', custName: 'b'.repeat(n) + '\u{1F600}'.repeat(20) });
+    const teks = struk(s, { shop: 'c'.repeat(n) + '\u{1F35C}'.repeat(20), footer: '' });
+    assert.doesNotMatch(teks, /[\uD800-\uDFFF]/u);
+    for (const b of teks.split('\n')) assert.ok(b.length <= LEBAR, b);
+    assert.ok(linkWa('', teks).startsWith('https://wa.me/'));
+  }
+  assert.doesNotThrow(() => linkWa('', 'putus \uD83C'));
+});
+
+test('CSV: rumus sesudah titik koma ikut dinetralkan', () => {
+  for (const x of ['a;=1+1', 'a; @x', 'a;"=1+1', 'a\n-1+1']) {
+    for (const bagian of selCsv(x).split(/[;\n]/).slice(1)) assert.match(bagian, /^'/, JSON.stringify(x));
+  }
+  assert.equal(selCsv('a;b'), '"a;b"');
 });

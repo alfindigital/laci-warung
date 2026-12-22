@@ -118,7 +118,6 @@ export async function viewLaporan() {
   const asli = new Map(r.isi.undoneSales.map((s) => [s.id, s]));
   const dibatalkan = r.isi.voids.filter((v) => v.kind === 'jual' && asli.has(v.id));
   const lamaBatal = dibatalkan.filter((v) => asli.get(v.id).day < dari);
-  const bayarUtang = r.isi.payments.filter((p) => !r.isi.batal.has(p.id)).reduce((a, p) => a + p.amount, 0);
 
   return [
     pageHead('Laporan'),
@@ -127,7 +126,9 @@ export async function viewLaporan() {
     h('div', { class: 'laba' },
       h('span', {}, r.belumLengkap ? 'Laba (BELUM LENGKAP)' : 'Laba'),
       h('strong', {}, rupiah(r.laba)),
-      r.belumLengkap ? h('p', {}, `Penjualan ${rupiah(r.tanpaModal)} belum ada modalnya, jadi laba aslinya lebih kecil dari angka ini. Isi modal per porsi di Menu untuk jualan berikutnya.`) : null,
+      r.belumLengkap ? h('p', {}, (r.isi.undoneSales.length
+        ? 'Ada barang terjual atau dibatalkan yang modalnya belum diisi, jadi angka ini belum pas.'
+        : `Penjualan ${rupiah(r.tanpaModal)} belum ada modalnya, jadi laba aslinya lebih kecil dari angka ini.`) + ' Isi modal per porsi di Menu untuk jualan berikutnya.') : null,
       h('p', {}, r.metode === 'kas'
         ? 'Cara kas: omzet dikurangi semua belanja bahan dan biaya.'
         : 'Cara modal per porsi: omzet dikurangi modal barang terjual dan biaya. Belanja bahan tidak dikurangkan lagi.')),
@@ -143,7 +144,7 @@ export async function viewLaporan() {
       ['Tunai', r.per.tunai], ['QRIS', r.per.qris], ['Transfer', r.per.transfer], ['Utang (nilai struk)', r.per.utang],
       r.dpTunai ? ['di antaranya uang muka tunai', r.dpTunai] : null,
       ['Utang baru yang belum dibayar', r.utangBaru],
-      bayarUtang ? ['Utang lama diterima (bukan omzet)', bayarUtang] : null,
+      r.bayarUtang ? ['Utang lama diterima (bukan omzet)', r.bayarUtang] : null,
       r.metode === 'kas' ? null : ['Belanja bahan (tidak mengurangi laba)', r.bahan],
     ])),
     lamaBatal.length ? h('p', { class: 'note' }, `Angka di atas sudah dikurangi ${lamaBatal.length} pembatalan struk dari tanggal sebelumnya.`) : null,

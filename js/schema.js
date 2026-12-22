@@ -1,7 +1,7 @@
 // Bentuk setiap catatan. Data dari penyimpanan atau berkas cadangan tidak dipercaya begitu saja.
 import { uangSah, MAKS_JUMLAH } from './uang.js';
 import { hariSah, jamSah } from './tanggal.js';
-import { MAKS_QTY, MAKS_BARIS, subtotal, bagiDiskon, kunciNama, saldoUtang } from './core.js';
+import { MAKS_QTY, MAKS_BARIS, subtotal, bagiDiskon, kunciNama, hitungUtang, sisaUtang } from './core.js';
 
 const bad = () => { throw new Error('tidak sah'); };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -69,6 +69,7 @@ export const KV = {
   open: idOr,
   loose: shape({ total: signed, count: int(0, 1e12) }),
   backup: shape({ at: time, counter: int(0, 1e12) }),
+  hilang: int(0, 1e12), // catatan rusak yang tidak ikut saat pemulihan
 };
 
 export const STORES = Object.keys(RECORDS);
@@ -79,6 +80,32 @@ export function sah(store, v) {
 }
 
 const NAMA = { menu: 'menu', carts: 'pesanan', sales: 'penjualan', voids: 'pembatalan', payments: 'bayar utang', expenses: 'pengeluaran', moves: 'kas lain', sessions: 'sesi laci' };
+
+const TARGET = { jual: 'sales', keluar: 'expenses', kas: 'moves', bayar: 'payments' };
+const BERSESI = ['sales', 'voids', 'payments', 'expenses', 'moves'];
+
+// Pembatalan harus persis membalik catatan aslinya.
+function batalCocok(v, asli) {
+  if (v.day < asli.day || v.cust !== asli.cust) return false;
+  if (v.kind === 'jual') {
+    if (v.payback > sisaUtang(asli)) return false;
+    return v.refund === (asli.method === 'utang' ? asli.dp : asli.total) + v.payback && (v.cash === 0 || v.cash === -v.refund);
+  }
+  const cash = v.kind === 'keluar' ? (asli.drawer ? asli.amount : 0) : v.kind === 'kas' ? (asli.dir === 'masuk' ? -asli.amount : asli.amount) : asli.cash ? -asli.amount : 0;
+  return v.cash === cash && !v.refund && !v.payback;
+}
+
+// Kalau ada catatan rusak, catatan yang bergantung padanya dirapikan supaya cadangannya tetap bisa dipulihkan.
+// Mengubah data (salinan dari penyimpanan) dan mengembalikan catatan yang dikeluarkan.
+export function lepaskanYatim(data) {
+  const keluar = [];
+  const ada = Object.fromEntries([...Object.values(TARGET), 'sessions'].map((s) => [s, new Set(data[s].map((r) => r.id))]));
+  data.voids = data.voids.filter((v) => ada[TARGET[v.kind]].has(v.id) || !keluar.push({ store: 'voids', row: v }));
+  for (const s of BERSESI) data[s] = data[s].map((r) => (r.sid && !ada.sessions.has(r.sid) ? { ...r, sid: '' } : r));
+  if (data.kv.open && !ada.sessions.has(data.kv.open)) data.kv.open = '';
+  data.kv.counter = data.sales.reduce((m, s) => Math.max(m, s.no), data.kv.counter || 0);
+  return keluar;
+}
 
 // Periksa seluruh berkas cadangan. Satu saja yang salah, seluruhnya ditolak.
 export function bacaCadangan(obj) {
@@ -111,23 +138,33 @@ export function bacaCadangan(obj) {
     nos.add(s.no);
     if (s.no > maxNo) maxNo = s.no;
   }
-  if ((data.kv.counter || 0) < maxNo) return gagal('Penghitung nomor struk tidak cocok.');
-  const target = { jual: 'sales', keluar: 'expenses', kas: 'moves', bayar: 'payments' };
-  const asli = Object.fromEntries(Object.values(target).map((s) => [s, new Map(data[s].map((r) => [r.id, r.day]))]));
-  if (data.voids.some((v) => !asli[target[v.kind]].has(v.id))) return gagal('Ada pembatalan tanpa catatan aslinya.');
-  if (data.voids.some((v) => v.day < asli[target[v.kind]].get(v.id))) return gagal('Ada pembatalan bertanggal lebih lama dari catatannya.');
+  // Penghitung = banyaknya struk yang pernah dibuat. Selisihnya hanya dari struk rusak, jadi tidak mungkin jutaan.
+  const counter = data.kv.counter || 0;
+  if (counter < maxNo || counter > data.sales.length + 1e6) return gagal('Penghitung nomor struk tidak cocok.');
+  // Berkas yang membawa catatan rusak bisa punya saldo atau sesi yang timpang. Itu tidak boleh menghalangi pemulihan.
+  const bolong = Array.isArray(obj.rusak) ? obj.rusak.length : 0;
+  if (bolong) data.kv.hilang = (data.kv.hilang || 0) + bolong;
+  const timpang = !!data.kv.hilang;
+  const asli = Object.fromEntries(Object.values(TARGET).map((s) => [s, new Map(data[s].map((r) => [r.id, r]))]));
+  if (data.voids.some((v) => !asli[TARGET[v.kind]].has(v.id))) return gagal('Ada pembatalan tanpa catatan aslinya.');
+  if (data.voids.some((v) => !batalCocok(v, asli[TARGET[v.kind]].get(v.id)))) return gagal('Ada pembatalan yang tidak cocok dengan catatan aslinya.');
   const sid = new Set(data.sessions.map((s) => s.id));
-  for (const store of ['sales', 'voids', 'payments', 'expenses', 'moves']) {
+  for (const store of BERSESI) {
     if (data[store].some((r) => r.sid && !sid.has(r.sid))) return gagal('Ada catatan yang menunjuk sesi laci yang tidak ada.');
   }
   const terbuka = data.sessions.filter((s) => !s.closedAt);
-  if (terbuka.length > 1 || (terbuka[0]?.id || '') !== (data.kv.open || '')) return gagal('Status sesi laci tidak cocok.');
-  if (data.sessions.some((s) => s.closedAt && !s.parts)) return gagal('Ada sesi laci tertutup tanpa rincian.');
+  const buka = data.kv.open || '';
+  if (buka ? !terbuka.some((s) => s.id === buka) : terbuka.length && !timpang) return gagal('Status sesi laci tidak cocok.');
+  if (terbuka.length > 1 && !timpang) return gagal('Status sesi laci tidak cocok.');
+  if (data.sessions.some((s) => s.closedAt && (!s.parts || Object.values(s.parts).reduce((a, b) => a + b, 0) !== s.expected))) return gagal('Ada sesi laci tertutup yang rinciannya tidak cocok.');
   const per = new Map();
   const orang = (c) => per.get(c) || per.set(c, { s: [], v: [], p: [] }).get(c);
   for (const s of data.sales) if (s.cust) orang(s.cust).s.push(s);
   for (const v of data.voids) if (v.cust) orang(v.cust).v.push(v);
   for (const p of data.payments) orang(p.cust).p.push(p);
-  for (const x of per.values()) if (saldoUtang(x.s, x.v, x.p) < 0) return gagal('Ada utang pelanggan yang jadi minus.');
+  for (const x of per.values()) {
+    const { saldo, sisaBayar } = hitungUtang(x.s, x.v, x.p);
+    if ((saldo < 0 || sisaBayar < 0) && !timpang) return gagal('Ada utang pelanggan yang hitungannya tidak cocok.');
+  }
   return { data, problem: '' };
 }

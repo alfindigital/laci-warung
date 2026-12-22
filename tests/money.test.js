@@ -28,7 +28,7 @@ async function jalankan(seed, langkah, metode, hitung) {
   const laporanBeku = new Map();
   const hari = () => hariModel(w.jam.t);
   const catat = (d, k, n) => {
-    const x = buku.get(d) || { omzet: 0, diskon: 0, modal: 0, bahan: 0, biaya: 0, trx: 0, tunai: 0, qris: 0, transfer: 0, utang: 0, utangBaru: 0 };
+    const x = buku.get(d) || { omzet: 0, diskon: 0, modal: 0, bahan: 0, biaya: 0, trx: 0, tunai: 0, qris: 0, transfer: 0, utang: 0, utangBaru: 0, bayarUtang: 0 };
     x[k] += n;
     buku.set(d, x);
   };
@@ -56,7 +56,9 @@ async function jalankan(seed, langkah, metode, hitung) {
     async batalJual() {
       const sisa = jual.filter((s) => !s.batal);
       if (!sisa.length) return;
-      const s = r() < 0.5 ? sisa.at(-1) : r.pick(sisa);
+      // sering pilih struk utang, karena di situ uang bisa terbalik dua kali
+      const ngutang = sisa.filter((x) => x.method === 'utang');
+      const s = ngutang.length && r() < 0.5 ? r.pick(ngutang) : r() < 0.5 ? sisa.at(-1) : r.pick(sisa);
       const info = await repo.infoBatal('jual', s.id);
       let kembali = s.total;
       let lebih = 0;
@@ -69,6 +71,7 @@ async function jalankan(seed, langkah, metode, hitung) {
       await repo.batal('jual', s.id, 'salah', { tunai, lihat: kembali });
       await assert.rejects(repo.batal('jual', s.id, 'lagi', { tunai }), /sudah dibatalkan/);
       s.batal = true;
+      s.lebih = lebih;
       if (tunai) uang(-kembali);
       if (s.method === 'utang') utang.set(s.cust, utang.get(s.cust) - (s.total - s.dp) + lebih);
       posting(s, -1, hari() < s.day ? s.day : hari());
@@ -112,6 +115,7 @@ async function jalankan(seed, langkah, metode, hitung) {
       const cash = r() < 0.6;
       const rec = await repo.bayarUtang({ cust, amount, cash });
       utang.set(cust, sisa - amount);
+      catat(hari(), 'bayarUtang', amount);
       if (cash) uang(amount);
       bayar.push({ id: rec.id, cust, amount, cash, batal: false });
     },
@@ -119,7 +123,16 @@ async function jalankan(seed, langkah, metode, hitung) {
       const sisa = bayar.filter((p) => !p.batal);
       if (!sisa.length) return;
       const p = r.pick(sisa);
+      // uang yang sudah dikembalikan lewat batal struk tidak boleh dibalik sekali lagi
+      const dipegang = sisa.filter((x) => x.cust === p.cust).reduce((a, x) => a + x.amount, 0)
+        - jual.filter((s) => s.batal && s.cust === p.cust).reduce((a, s) => a + s.lebih, 0);
+      if (dipegang < p.amount) {
+        await assert.rejects(repo.batal('bayar', p.id, 'belum jadi bayar'), /sudah tercatat dikembalikan/);
+        hitung.batalBayarDitolak = (hitung.batalBayarDitolak || 0) + 1;
+        return;
+      }
       await repo.batal('bayar', p.id, 'belum jadi bayar');
+      catat(hari(), 'bayarUtang', -p.amount);
       p.batal = true;
       utang.set(p.cust, utang.get(p.cust) + p.amount);
       if (p.cash) uang(-p.amount);
@@ -169,20 +182,23 @@ async function jalankan(seed, langkah, metode, hitung) {
   }
   async function potret(d) {
     const l = await repo.laporan(d, d);
-    return JSON.stringify([l.omzet, l.diskon, l.modal, l.bahan, l.biaya, l.trx, l.laba, l.per, l.utangBaru]);
+    return JSON.stringify([l.omzet, l.diskon, l.modal, l.bahan, l.biaya, l.trx, l.laba, l.per, l.utangBaru, l.bayarUtang]);
   }
 
   for (const [d, x] of buku) {
     const l = await repo.laporan(d, d);
-    assert.deepEqual([l.omzet, l.diskon, l.kotor, l.bahan, l.biaya, l.trx, l.utangBaru, l.modal],
-      [x.omzet, x.diskon, x.omzet + x.diskon, x.bahan, x.biaya, x.trx, x.utangBaru, x.modal], d);
+    assert.deepEqual([l.omzet, l.diskon, l.kotor, l.bahan, l.biaya, l.trx, l.utangBaru, l.modal, l.bayarUtang],
+      [x.omzet, x.diskon, x.omzet + x.diskon, x.bahan, x.biaya, x.trx, x.utangBaru, x.modal, x.bayarUtang], d);
     assert.deepEqual(l.per, { tunai: x.tunai, qris: x.qris, transfer: x.transfer, utang: x.utang }, d);
     assert.equal(l.laba, metode === 'kas' ? x.omzet - x.bahan - x.biaya : x.omzet - x.modal - x.biaya, d);
     assert.equal(l.laris.reduce((a, i) => a + i.total, 0), l.omzet, 'jumlah per barang = omzet');
   }
   const semua = await repo.laporan('2000-01-01', '2099-12-31');
   assert.equal(semua.omzet, jual.filter((s) => !s.batal).reduce((a, s) => a + s.total, 0));
-  for (const o of await repo.utang()) { assert.equal(o.saldo, utang.get(o.cust), o.cust); assert.ok(o.saldo >= 0); }
+  for (const o of await repo.utang()) { assert.equal(o.saldo, utang.get(o.cust), o.cust); assert.ok(o.saldo >= 0);
+    const belanja = jual.filter((s) => !s.batal && s.cust === o.cust && s.method === 'utang').reduce((a, s) => a + s.total - s.dp, 0);
+    assert.ok(o.saldo <= belanja, 'utang tidak boleh lebih besar dari belanja yang masih berlaku');
+  }
   for (const [id, expected, foto] of tertutup) {
     const v = await repo.sesi(id);
     assert.equal(v.expected, expected);
@@ -194,6 +210,10 @@ async function jalankan(seed, langkah, metode, hitung) {
   assert.equal(repo.rusak.size, 0);
   const { bacaCadangan } = await import('../js/schema.js');
   assert.equal(bacaCadangan(await repo.cadangan()).problem, '', 'data hasil acak harus lolos pemeriksaan cadangan');
+  // semua struk utang dibatalkan: tidak ada yang boleh masih berutang, dan sisa pembayaran tidak bisa dibalik lagi
+  for (const s of jual) if (!s.batal && s.method === 'utang') await repo.batal('jual', s.id, 'bersih', { tunai: true });
+  for (const p of bayar) if (!p.batal) await assert.rejects(repo.batal('bayar', p.id, 'bersih'), /sudah tercatat dikembalikan/);
+  for (const o of await repo.utang()) assert.equal(o.saldo, 0, o.cust);
   return { jual: jual.length, tertutup: tertutup.length, hari: buku.size };
 }
 
@@ -205,5 +225,5 @@ test('identitas uang tahan ribuan kejadian acak', async (t) => {
     for (const k of Object.keys(total)) total[k] += h[k];
   }
   t.diagnostic(JSON.stringify({ ...total, ...hitung }));
-  assert.ok(total.jual > 1000 && total.tertutup > 100 && hitung.batalJual > 200 && hitung.batalBayar > 100);
+  assert.ok(total.jual > 1000 && total.tertutup > 100 && hitung.batalJual > 200 && hitung.batalBayar > 100 && hitung.batalBayarDitolak > 20);
 });

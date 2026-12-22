@@ -1,5 +1,5 @@
 // Aturan hitung. Murni: tanpa halaman, tanpa penyimpanan, tanpa jam.
-import { uangSah, MAKS } from './uang.js';
+import { uangSah, MAKS, utuh } from './uang.js';
 
 export class Ditolak extends Error {}
 export const tolak = (pesan) => { throw new Ditolak(pesan); };
@@ -8,7 +8,7 @@ export const MAKS_QTY = 999;
 export const MAKS_BARIS = 100;
 export const METODE = { tunai: 'Tunai', qris: 'QRIS', transfer: 'Transfer', utang: 'Utang' };
 
-export const bersih = (s, max = 80) => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+export const bersih = (s, max = 80) => utuh(String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)).trim();
 export const kunciNama = (s) => bersih(s, 60).toLowerCase();
 
 const jumlah = (list, fn) => list.reduce((a, x) => a + fn(x), 0);
@@ -68,12 +68,14 @@ export const kembalian = (s) => (s.method === 'tunai' ? s.received - s.total : 0
 export const sisaUtang = (s) => (s.method === 'utang' ? s.total - s.dp : 0);
 
 // Utang satu pelanggan sekarang. voids dipakai untuk penjualan dan pembayaran yang dibatalkan.
-export function saldoUtang(sales, voids, payments) {
+// sisaBayar = pembayaran yang masih berlaku dan belum dikembalikan. Harus selalu 0 atau lebih:
+// kalau minus, uang yang sama dibalik dua kali dan pelanggan jadi berutang tanpa belanja.
+export function hitungUtang(sales, voids, payments) {
   const batal = new Set(voids.map((v) => v.id));
-  return jumlah(sales, (s) => (batal.has(s.id) ? 0 : sisaUtang(s)))
-    - jumlah(payments, (p) => (batal.has(p.id) ? 0 : p.amount))
-    + jumlah(voids, (v) => v.payback);
+  const sisaBayar = jumlah(payments, (p) => (batal.has(p.id) ? 0 : p.amount)) - jumlah(voids, (v) => v.payback);
+  return { saldo: jumlah(sales, (s) => (batal.has(s.id) ? 0 : sisaUtang(s))) - sisaBayar, sisaBayar };
 }
+export const saldoUtang = (...isi) => hitungUtang(...isi).saldo;
 
 // Isi laci satu sesi: tiap komponen dicantumkan supaya bisa dilacak.
 export function hitungLaci(sesi, { sales = [], voids = [], payments = [], expenses = [], moves = [] }) {
@@ -107,7 +109,7 @@ export const LABEL_LACI = {
 
 // Laporan rentang tanggal.
 // sales, expenses: yang dicatat di rentang. undone*: yang DIBATALKAN di rentang (catatan aslinya boleh lebih lama).
-export function laporan({ sales, undoneSales, expenses, undoneExpenses }, metode) {
+export function laporan({ sales, undoneSales, expenses, undoneExpenses, payments = [], undonePayments = [] }, metode) {
   const r = { kotor: 0, diskon: 0, omzet: 0, trx: 0, batal: undoneSales.length, modal: 0, tanpaModal: 0, bahan: 0, biaya: 0, utangBaru: 0, dpTunai: 0, per: { tunai: 0, qris: 0, transfer: 0, utang: 0 } };
   const items = new Map();
   const dibatalkan = new Set(undoneSales.map((s) => s.id));
@@ -139,6 +141,8 @@ export function laporan({ sales, undoneSales, expenses, undoneExpenses }, metode
   const keluar = (e, tanda) => { r[e.kind] += tanda * e.amount; };
   for (const e of expenses) keluar(e, 1);
   for (const e of undoneExpenses) keluar(e, -1);
+  // Pembayaran yang dibatalkan kemudian dikurangkan di tanggal batalnya, jadi laporan lama tidak berubah.
+  r.bayarUtang = jumlah(payments, (p) => p.amount) - jumlah(undonePayments, (p) => p.amount);
   r.metode = metode;
   // Satu tempat saja yang menghitung laba: modal per porsi ATAU belanja bahan, tidak pernah dua-duanya.
   r.laba = metode === 'kas' ? r.omzet - r.bahan - r.biaya : r.omzet - r.modal - r.biaya;

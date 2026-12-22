@@ -2,7 +2,7 @@
 import * as C from './core.js';
 import { uangSah, MAKS } from './uang.js';
 import { hariUsaha, jamSah } from './tanggal.js';
-import { STORES, KV, sah, bacaCadangan, VERSI_CADANGAN } from './schema.js';
+import { STORES, KV, sah, bacaCadangan, lepaskanYatim, VERSI_CADANGAN } from './schema.js';
 
 const { tolak, bersih } = C;
 export const PENGATURAN = { shop: '', footer: 'Terima kasih sudah mampir.', cutoff: '00:00', method: 'modal' };
@@ -56,8 +56,8 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     await setKv(t, 'loose', { total: l.total + cash, count: l.count + 1 });
   }
 
-  async function saldo(t, cust) {
-    return C.saldoUtang(await semua(t, 'sales', 'cust', cust, cust), await semua(t, 'voids', 'cust', cust, cust), await semua(t, 'payments', 'cust', cust, cust));
+  async function utangOrang(t, cust) {
+    return C.hitungUtang(await semua(t, 'sales', 'cust', cust, cust), await semua(t, 'voids', 'cust', cust, cust), await semua(t, 'payments', 'cust', cust, cust));
   }
 
   async function catat(t, store, rec, cash) {
@@ -77,13 +77,19 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     if (kind === 'jual') {
       if (target.method === 'utang') {
         // bagian utang struk ini yang sudah terlanjur dibayar harus dikembalikan
-        info.payback = Math.max(0, C.sisaUtang(target) - await saldo(t, target.cust));
+        const sisa = C.sisaUtang(target);
+        info.payback = Math.min(sisa, Math.max(0, sisa - (await utangOrang(t, target.cust)).saldo));
         info.refund = target.dp + info.payback;
       } else info.refund = target.total;
       info.tanyaTunai = info.refund > 0;
     } else if (kind === 'keluar') info.cash = target.drawer ? target.amount : 0;
     else if (kind === 'kas') info.cash = target.dir === 'masuk' ? -target.amount : target.amount;
-    else info.cash = target.cash ? -target.amount : 0;
+    else {
+      if ((await utangOrang(t, target.cust)).sisaBayar < target.amount) {
+        tolak('Uang pembayaran ini sudah tercatat dikembalikan waktu struknya dibatalkan, jadi tidak bisa dibatalkan lagi. Kalau isi laci beda, betulkan lewat uang masuk / keluar lain di halaman Laci.');
+      }
+      info.cash = target.cash ? -target.amount : 0;
+    }
     return info;
   }
 
@@ -220,7 +226,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       { dir, amount: uang(amount, 'Jumlah', 1), reason: bersih(reason, 120) || tolak('Tulis alasannya.') }, dir === 'masuk' ? amount : -amount)),
     bayarUtang: ({ cust, amount, cash }) => tulis(async (t) => {
       uang(amount, 'Jumlah', 1);
-      const owed = await saldo(t, cust);
+      const owed = (await utangOrang(t, cust)).saldo;
       if (amount > owed) tolak('Tidak boleh lebih besar dari sisa utang.');
       const s = (await semua(t, 'sales', 'cust', cust, cust))[0];
       return catat(t, 'payments', { cust, custName: s.custName, amount, cash: !!cash }, cash ? amount : 0);
@@ -285,8 +291,8 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       const rows = {};
       for (const s of CATATAN) rows[s] = await semua(t, s, 'day', from, to);
       // catatan asli dari yang dibatalkan di rentang ini, termasuk yang lebih lama
-      const dekat = { jual: new Map(rows.sales.map((s) => [s.id, s])), keluar: new Map(rows.expenses.map((e) => [e.id, e])) };
-      const undone = { jual: [], keluar: [] };
+      const dekat = { jual: new Map(rows.sales.map((s) => [s.id, s])), keluar: new Map(rows.expenses.map((e) => [e.id, e])), bayar: new Map(rows.payments.map((p) => [p.id, p])) };
+      const undone = { jual: [], keluar: [], bayar: [] };
       for (const v of rows.voids) {
         if (!undone[v.kind]) continue;
         const asli = dekat[v.kind].get(v.id) || saring(TOKO[v.kind], [await t.get(TOKO[v.kind], v.id)])[0];
@@ -295,7 +301,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       // status batal (kapan pun) untuk daftar di layar.
       // Pembatalan tidak pernah bertanggal sebelum catatannya, jadi cukup cari dari tanggal awal ke depan.
       const batal = new Set((await t.all('voids', 'day', from, AKHIR)).map((v) => v.id));
-      return { ...rows, undoneSales: undone.jual, undoneExpenses: undone.keluar, batal, method: (await pengaturan(t)).method };
+      return { ...rows, undoneSales: undone.jual, undoneExpenses: undone.keluar, undonePayments: undone.bayar, batal, method: (await pengaturan(t)).method };
     }),
     async laporan(from, to) {
       const isi = await repo.isiHari(from, to);
@@ -317,8 +323,9 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     }),
     async cadangan() {
       const data = await repo.dump();
+      const lepas = rusak.size ? lepaskanYatim(data) : [];
       const file = { app: 'laci-warung', v: VERSI_CADANGAN, made: now(), data };
-      if (rusak.size) file.rusak = [...rusak.values()];
+      if (rusak.size) file.rusak = [...rusak.values(), ...lepas];
       return file;
     },
     // counter = isi berkas yang diunduh, jadi penjualan yang masuk sesudahnya tetap dianggap belum dicadangkan

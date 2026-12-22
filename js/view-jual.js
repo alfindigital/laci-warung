@@ -257,7 +257,7 @@ export async function mintaBatal(kind, id, sesudah) {
   if (info.target.day < hari) isi.push(h('p', { class: 'note' }, `Ini catatan tanggal ${tulisHari(info.target.day)}. Pembatalannya dicatat hari ini, jadi laporan tanggal lama tidak berubah.`));
   if (kind === 'jual' && info.refund) {
     isi.push(h('p', { class: 'total' }, h('span', {}, 'Uang yang harus kamu kembalikan'), h('strong', {}, rupiah(info.refund))));
-    if (info.payback) isi.push(hint(`Termasuk ${rupiah(info.payback)} utang struk ini yang sudah terlanjur dibayar.`));
+    if (info.payback) isi.push(hint(`Termasuk ${rupiah(info.payback)} utang struk ini yang sudah terlanjur dibayar. Kalau pembayaran itu sebenarnya salah catat, tutup dulu ini dan batalkan pembayarannya di halaman Utang.`));
     isi.push(radios('Dikembalikan dari mana?', 'dari', [['laci', 'Tunai dari laci'], ['lain', 'Bukan dari laci', '(transfer, QRIS, dompet sendiri)']], ''));
   } else if (kind === 'jual' && info.target.method === 'utang') isi.push(hint('Utang dari struk ini ikut hilang. Tidak ada uang yang perlu dikembalikan.'));
   isi.push(field('Alasan batal', alasan));
