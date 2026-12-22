@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Laci Warung: kasir warung tanpa internet</title>
+<meta name="description" content="Catat jualan, utang, uang laci, dan untung harian warung. Tanpa akun, jalan tanpa internet.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#3b2416">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Laci Warung">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#main" id="skip">Lewati ke isi</a>
+<div id="banners" class="banners"></div>
+<main id="main" tabindex="-1"><p>Memuat...</p></main>
+<nav class="tabs" aria-label="Menu utama">
+  <a href="#/" data-tab="jual">Jual</a>
+  <a href="#/laci" data-tab="laci">Laci</a>
+  <a href="#/keluar" data-tab="keluar">Belanja</a>
+  <a href="#/utang" data-tab="utang">Utang</a>
+  <a href="#/laporan" data-tab="laporan">Laporan</a>
+  <a href="#/lain" data-tab="lain">Lain</a>
+</nav>
+<dialog id="dlg"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="cetak" class="cetak"></div>
+<noscript><p class="banner">Laci Warung butuh JavaScript aktif di browser.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

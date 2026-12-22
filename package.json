@@ -1,0 +1,13 @@
+{
+  "name": "laci-warung",
+  "version": "1.0.0",
+  "description": "Kasir warung tanpa internet: jualan, utang, hitungan laci, dan untung harian. Data tetap di HP kamu.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node tools/test.js",
+    "start": "node tools/serve.js",
+    "icons": "node tools/make-icons.js"
+  }
+}
