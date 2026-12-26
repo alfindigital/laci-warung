@@ -7,7 +7,11 @@ const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 const list = (dir) => readdirSync(new URL(dir + '/', root)).map((f) => `${dir}/${f}`);
 const js = list('js');
-const all = [...js, ...list('css'), ...list('tests'), ...list('tools'), 'index.html', 'sw.js', 'manifest.webmanifest', '_headers', 'README.md', 'package.json', 'LICENSE'];
+const ALAMAT = 'https://laci-warung.pages.dev/';
+// Alamat lengkap hanya boleh di baris canonical dan pratinjau tautan. WhatsApp dan Telegram yang membacanya, browser tidak memuatnya.
+const tanpaPratinjau = (html) => html.replaceAll(`<link rel="canonical" href="${ALAMAT}">`, '').replaceAll(`<meta property="og:url" content="${ALAMAT}">`, '').replaceAll(`<meta property="og:image" content="${ALAMAT}og.png">`, '');
+const HALAMAN = ['index.html', '404.html'];
+const all = [...js, ...list('css'), ...list('tests'), ...list('tools'), ...HALAMAN, 'sw.js', 'manifest.webmanifest', '_headers', 'robots.txt', 'sitemap.xml', 'llms.txt', 'README.md', 'package.json', 'LICENSE'];
 const LOGIC = ['uang', 'tanggal', 'core', 'schema', 'repo', 'teks', 'sample', 'db'];
 
 test('tidak ada innerHTML, eval, penulisan HTML mentah, atau atribut style', () => {
@@ -19,8 +23,8 @@ test('tidak ada em dash di berkas mana pun', () => {
 });
 
 test('tidak ada permintaan keluar; satu-satunya alamat luar adalah wa.me', () => {
-  for (const f of [...js, ...list('css'), 'index.html', 'manifest.webmanifest']) {
-    const urls = read(f).match(/https?:\/\/[^\s'"`)$]+/g) || [];
+  for (const f of [...js, ...list('css'), ...HALAMAN, 'manifest.webmanifest']) {
+    const urls = tanpaPratinjau(read(f)).match(/https?:\/\/[^\s'"`)$]+/g) || [];
     assert.deepEqual(urls, f === 'js/uang.js' ? ['https://wa.me/'] : [], f);
     assert.doesNotMatch(read(f), /XMLHttpRequest|sendBeacon|WebSocket|EventSource|\bfetch\(|@import|url\(/, f);
   }
@@ -30,9 +34,9 @@ test('tidak ada permintaan keluar; satu-satunya alamat luar adalah wa.me', () =>
 
 test('CSP ketat di halaman dan header', () => {
   const want = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
-  assert.ok(read('index.html').includes(`content="${want}"`));
+  for (const f of HALAMAN) assert.ok(read(f).includes(`content="${want}"`), f);
   assert.ok(read('_headers').includes(`Content-Security-Policy: ${want}; frame-ancestors 'none'`));
-  assert.doesNotMatch(read('index.html'), /<script(?![^>]*src=)|\son\w+=|\sstyle=/);
+  for (const f of HALAMAN) assert.doesNotMatch(read(f), /<script(?![^>]*src=)|\son\w+=|\sstyle=/, f);
 });
 
 test('tidak ada dependensi', () => {
@@ -91,4 +95,31 @@ test('warna teks cukup kontras (AA) di tema terang dan gelap', () => {
     const pasangan = [['ink', 'bg'], ['ink', 'surface'], ['muted', 'bg'], ['muted', 'surface'], ['on-primary', 'primary'], ['bad', 'bg'], ['bad', 'surface'], ['bad', 'bad-bg'], ['ink', 'bad-bg'], ['ink', 'note-bg'], ['muted', 'note-bg'], ['ok', 'surface'], ['ok', 'bg'], ['on-head', 'head'], ['primary', 'surface']];
     for (const [a, b] of pasangan) assert.ok(rasio(t[a], t[b]) >= 4.5, `${a} di ${b}: ${rasio(t[a], t[b]).toFixed(2)}`);
   }
+});
+
+test('pratinjau tautan lengkap, dan gambarnya ada', () => {
+  const html = read('index.html');
+  const isi = (k) => html.match(new RegExp(`<meta (?:property|name)="${k}" content="([^"]+)">`))?.[1];
+  assert.equal(isi('og:title'), html.match(/<title>([^<]+)</)[1]);
+  assert.equal(isi('og:description'), isi('description'));
+  assert.equal(isi('og:url'), ALAMAT);
+  assert.equal(isi('og:image'), `${ALAMAT}og.png`);
+  assert.equal(isi('twitter:card'), 'summary_large_image');
+  assert.ok(isi('og:image:alt').length > 20);
+  assert.ok(html.includes(`<link rel="canonical" href="${ALAMAT}">`));
+  const png = readFileSync(new URL('og.png', root));
+  assert.deepEqual([isi('og:image:width'), isi('og:image:height')], [`${png.readUInt32BE(16)}`, `${png.readUInt32BE(20)}`]);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  assert.ok(png.length < 300_000, 'gambar pratinjau di bawah 300 KB');
+});
+test('halaman 404 asli, robots, dan sitemap', () => {
+  // tanpa 404.html, Cloudflare Pages menjawab alamat ngawur dengan halaman depan
+  const alamat = [...read('404.html').matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(alamat.includes('/'));
+  for (const a of alamat) {
+    assert.ok(a.startsWith('/'), `${a} harus dari akar, karena 404 bisa muncul di alamat sedalam apa pun`);
+    if (a !== '/') assert.ok(existsSync(new URL(a.slice(1), root)), a);
+  }
+  assert.ok(read('robots.txt').includes(`Sitemap: ${ALAMAT}sitemap.xml`));
+  assert.deepEqual([...read('sitemap.xml').matchAll(/<loc>([^<]+)</g)].map((m) => m[1]), [ALAMAT]);
 });

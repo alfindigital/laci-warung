@@ -1,7 +1,7 @@
 // Service worker: simpan berkas aplikasi supaya bisa dibuka tanpa internet.
 // Ambil dari simpanan dulu, supaya sinyal lemah tidak membuat kasir menunggu.
 // Naikkan VERSI setiap kali berkas aplikasi berubah.
-const VERSI = 'laci-warung-v1';
+const VERSI = 'laci-warung-v2';
 const BERKAS = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/app.js', 'js/core.js', 'js/ctx.js', 'js/db.js', 'js/repo.js', 'js/sample.js', 'js/schema.js', 'js/tanggal.js', 'js/teks.js', 'js/uang.js', 'js/ui.js',

@@ -1,0 +1,20 @@
+# Laci Warung
+
+> Kasir kecil untuk warung, gerobak kopi, dan penjual takjil. Tanpa akun, tanpa iklan, jalan tanpa internet. Lisensi MIT.
+
+## Yang bisa dilakukan
+
+- Catat jualan tunai, QRIS, transfer, atau utang. Beberapa pesanan bisa dibuka sekaligus.
+- Buka dan tutup laci dengan hitung uang: pas, kurang, atau lebih.
+- Catat belanja, biaya, dan utang pelanggan. Lihat omzet, modal, dan laba harian.
+
+## Batas
+
+- QRIS dan transfer tidak dicek aplikasi. Lihat sendiri uangnya sudah masuk atau belum.
+- Laba ditulis BELUM LENGKAP kalau ada barang terjual yang modalnya kosong.
+- Data hanya ada di HP itu. Tidak ada sinkron antar HP.
+
+## Tautan
+
+- [Buka aplikasi](https://laci-warung.pages.dev/)
+- [Kode dan aturan hitungnya](https://github.com/alfindigital/laci-warung)

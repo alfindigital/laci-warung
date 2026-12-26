@@ -180,6 +180,9 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 
 .cetak { display: none; }
 @page struk { margin: 0; }
+.tiada { padding-top: 32px; }
+.tiada a { text-decoration: none; }
+
 @media print {
   body { background: #fff; color: #000; }
   body[data-cetak] > * { display: none !important; }
